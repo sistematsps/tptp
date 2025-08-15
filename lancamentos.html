@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Lançamentos Diretos</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; background-color: #f8f8f8; }
+    h1 { text-align: center; }
+    .vendedor {
+      background: #fff;
+      padding: 15px;
+      margin-bottom: 10px;
+      border-radius: 8px;
+      box-shadow: 0 0 5px rgba(0,0,0,0.1);
+    }
+    .vendedor h3 {
+      margin: 0 0 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    input[type="number"] {
+      padding: 5px;
+      width: 100px;
+      margin-right: 10px;
+    }
+    button {
+      padding: 6px 12px;
+      background-color: #4CAF50;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      cursor: pointer;
+    }
+    button:hover { background-color: #45a049; }
+    #msg {
+      margin-top: 15px;
+      font-weight: bold;
+      color: green;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Lançamentos Diretos nos Vendedores</h1>
+
+  <div id="container"></div>
+  <div id="msg"></div>
+
+  <!-- Firebase SDKs -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+  <script src="firebase.js"></script>
+
+  <script>
+    const container = document.getElementById('container');
+    const msgDiv = document.getElementById('msg');
+
+    async function carregarVendedoresEDebitos() {
+      container.innerHTML = '<p>Carregando vendedores...</p>';
+      msgDiv.textContent = '';
+      const user = firebase.auth().currentUser;
+      if (!user) {
+        container.innerHTML = '<p>Usuário não autenticado.</p>';
+        return;
+      }
+      try {
+        // Buscar vendedores do usuário
+        const vendSnap = await db.collection('vendedores').where('idCriador', '==', user.uid).get();
+        if (vendSnap.empty) {
+          container.innerHTML = '<p>Nenhum vendedor cadastrado.</p>';
+          return;
+        }
+        container.innerHTML = '';
+        for (const doc of vendSnap.docs) {
+          const v = doc.data();
+          let totalDeve = 0;
+          // Buscar vendas desse vendedor
+          const vendasSnap = await db.collection('vendas')
+            .where('vendedor', '==', v.nome)
+            .where('idCriador', '==', user.uid)
+            .get();
+          let vendasList = [];
+          vendasSnap.forEach(vendaDoc => {
+            const venda = vendaDoc.data();
+            const d = venda.data || {};
+            vendasList.push({
+              docId: vendaDoc.id,
+              apurou: parseFloat(d.apurou) || 0,
+              pagou: parseFloat(d.pagou) || 0,
+              deve: parseFloat(d.deve) || 0
+            });
+          });
+          // Calcular débito total
+          vendasList.forEach(linha => {
+            totalDeve += (linha.apurou - linha.pagou);
+          });
+          // Montar UI
+          const div = document.createElement('div');
+          div.className = 'vendedor';
+          div.innerHTML = `
+            <h3>
+              ${v.nome}
+              <span style="font-size: 14px; color: #c00;">Débito: R$ ${totalDeve.toFixed(2)}</span>
+            </h3>
+            <input type="number" step="0.01" id="debito_${v.nome.replace(/\s+/g, '_')}" placeholder="Valor do débito" />
+            <button onclick="lancarDebitoFirestore('${v.nome}')">Lançar</button>
+          `;
+          container.appendChild(div);
+        }
+      } catch (e) {
+        container.innerHTML = `<p>Erro ao carregar vendedores: ${e.message || e}</p>`;
+      }
+    }
+
+    async function lancarDebitoFirestore(nome) {
+      const inputId = `debito_${nome.replace(/\s+/g,'_')}`;
+      const valorInput = document.getElementById(inputId);
+      const valor = parseFloat(valorInput.value);
+      if (isNaN(valor) || valor <= 0) {
+        alert('Informe um valor válido maior que zero para o débito.');
+        return;
+      }
+      const user = firebase.auth().currentUser;
+      if (!user) {
+        alert('Usuário não autenticado!');
+        return;
+      }
+      try {
+        // Buscar vendas do vendedor do usuário, ordenadas do mais recente para o mais antigo
+        const vendasSnap = await db.collection('vendas')
+          .where('vendedor', '==', nome)
+          .where('idCriador', '==', user.uid)
+          .orderBy('data.data', 'desc')
+          .get();
+        let atualizado = false;
+        for (const doc of vendasSnap.docs) {
+          const venda = doc.data();
+          const dados = venda.data || {};
+          const apurou = parseFloat(dados.apurou) || 0;
+          const pagou = parseFloat(dados.pagou) || 0;
+          const deve = apurou - pagou;
+          if (deve > 0) {
+            const novoPagou = pagou + valor;
+            const novoDeve = apurou - novoPagou;
+            // Atualizar apenas o campo pagou e deve
+            await db.collection('vendas').doc(doc.id).update({
+              'data.pagou': novoPagou,
+              'data.deve': novoDeve
+            });
+            valorInput.value = '';
+            msgDiv.textContent = `Débito de R$ ${valor.toFixed(2)} lançado para ${nome}.`;
+            setTimeout(() => location.reload(), 1500);
+            atualizado = true;
+            break;
+          }
+        }
+        if (!atualizado) {
+          alert(`Nenhuma linha com débito encontrada para ${nome}.`);
+        }
+      } catch (e) {
+        alert('Erro ao lançar débito: ' + (e.message || e));
+        console.error(e);
+      }
+    }
+
+    // Autenticação e carregamento seguro
+    window.addEventListener('DOMContentLoaded', function() {
+      firebase.auth().onAuthStateChanged(function(user) {
+        if (user) {
+          carregarVendedoresEDebitos();
+        } else {
+          container.innerHTML = '<p>Usuário não autenticado.</p>';
+        }
+      });
+    });
+  </script>
+</body>
+</html>

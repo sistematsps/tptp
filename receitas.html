@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Receitas - Timonha da Sorte</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { padding: 20px; background: #f5f5f5; }
+    h1 { color: green; }
+    label { display: block; margin: 10px 0 5px; font-weight: bold; }
+    input[type="text"], input[type="number"] {
+      width: 100%; padding: 8px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px;
+    }
+    button {
+      background-color: green; color: white; padding: 10px 20px; border: none;
+      border-radius: 4px; cursor: pointer; margin-top: 10px;
+    }
+    button:hover { background-color: yellow; }
+    table {
+      width: 100%; border-collapse: collapse; margin-top: 20px; background: #fff;
+    }
+    th, td {
+      border: 1px solid #ccc; padding: 8px; text-align: center;
+    }
+    th {
+      background: green;
+    }
+    .total-box {
+      font-weight: bold;
+      margin-bottom: 15px;
+      font-size: 1.2em;
+      color: green;
+    }
+  </style>
+</head>
+<body>
+  <h1>Receitas</h1>
+
+  <div class="total-box">
+    Total das Receitas: R$ <span id="totalReceitas">0.00</span>
+  </div>
+
+  <label for="valorReceita">Valor da Receita (R$):</label>
+  <input type="number" id="valorReceita" min="0" step="0.01" />
+
+  <label for="descricaoReceita">Descrição da Receita:</label>
+  <input type="text" id="descricaoReceita" />
+
+  <button onclick="salvarReceita()">Salvar Receita</button>
+
+  <table id="tabelaReceitas">
+    <thead>
+      <tr>
+        <th>Descrição</th>
+        <th>Valor (R$)</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <button onclick="exportarPDF()">Exportar Receitas</button>
+
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+  <script src="firebase.js"></script>
+  <script>
+    // Usa a instância db já criada em firebase.js
+
+    function formatar(valor) {
+      return parseFloat(valor).toFixed(2);
+    }
+
+    async function carregarReceitas() {
+      const tbody = document.querySelector('#tabelaReceitas tbody');
+      tbody.innerHTML = '';
+      const user = firebase.auth().currentUser;
+      if (!user) {
+        tbody.innerHTML = '<tr><td colspan="2">Usuário não autenticado</td></tr>';
+        document.getElementById('totalReceitas').textContent = '0.00';
+        return;
+      }
+      let total = 0;
+      try {
+        const snapshot = await db.collection('receitas')
+          .where('id', '==', user.uid)
+          .orderBy('data', 'desc')
+          .get();
+        snapshot.forEach(doc => {
+          const d = doc.data();
+          total += parseFloat(d.valor || 0);
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${d.descricao || ''}</td>
+            <td>${formatar(d.valor)}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (e) {
+        console.error('Erro ao carregar receitas do Firestore:', e);
+        tbody.innerHTML = `<tr><td colspan="2">Erro ao carregar receitas: ${e.message || e}</td></tr>`;
+      }
+      document.getElementById('totalReceitas').textContent = formatar(total);
+    }
+
+    async function salvarReceita() {
+      const valor = parseFloat(document.getElementById('valorReceita').value);
+      const descricao = document.getElementById('descricaoReceita').value.trim();
+      const data = new Date().toISOString();
+      if (!valor || !descricao) {
+        alert('Preencha todos os campos!');
+        return;
+      }
+      const user = firebase.auth().currentUser;
+      if (!user) {
+        alert('Usuário não autenticado!');
+        return;
+      }
+      try {
+        await db.collection('receitas').add({
+          id: user.uid,
+          valor,
+          descricao,
+          data
+        });
+        carregarReceitas();
+        document.getElementById('valorReceita').value = '';
+        document.getElementById('descricaoReceita').value = '';
+        alert('Receita salva com sucesso!');
+      } catch (e) {
+        alert('Erro ao salvar receita!');
+        console.error('Erro ao salvar receita:', e);
+      }
+    }
+
+    function exportarPDF() {
+      window.print();
+    }
+
+    window.addEventListener('DOMContentLoaded', function() {
+      firebase.auth().onAuthStateChanged(function(user) {
+        if (user) {
+          carregarReceitas();
+        } else {
+          alert('Usuário não autenticado!');
+        }
+      });
+    });
+  </script>
+</body>
+</html>

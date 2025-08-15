@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Cadastro - Timonha da Sorte</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background-color: #fff0f0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+    }
+    .cadastro-box {
+      background: white;
+      padding: 30px;
+      border: 2px solid green;
+      border-radius: 10px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.2);
+      text-align: center;
+    }
+    h1 {
+      color: green;
+      margin-bottom: 20px;
+    }
+    input {
+      width: 100%;
+      padding: 10px;
+      margin: 10px 0;
+      border: 1px solid #ccc;
+      border-radius: 5px;
+    }
+    button {
+      width: 100%;
+      padding: 10px;
+      background-color: green;
+      color: white;
+      border: none;
+      border-radius: 5px;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:hover {
+      background-color: yellow;
+    }
+  </style>
+</head>
+<body>
+  <div class="cadastro-box">
+    <h1>Cadastro</h1>
+    <input type="text" id="nome" placeholder="Nome" />
+    <input type="text" id="banca" placeholder="Banca" />
+    <input type="email" id="email" placeholder="Email" />
+    <input type="password" id="senha" placeholder="Senha" />
+    <button onclick="fazerCadastro()">Cadastrar</button>
+    <p>Já tem conta? <a href="login.html">Entrar</a></p>
+  </div>
+
+  <!-- Firebase App (core) -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+  <!-- Firebase Auth -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+  <!-- Firebase Firestore -->
+  <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+  <!-- Seu arquivo de configuração Firebase -->
+  <script src="firebase.js"></script>
+  <script>
+    async function fazerCadastro() {
+      const nome = document.getElementById('nome').value.trim();
+      const banca = document.getElementById('banca').value.trim();
+      const email = document.getElementById('email').value.trim();
+      const senha = document.getElementById('senha').value;
+      if (!nome || !banca || !email || !senha) {
+        alert('Preencha todos os campos!');
+        return;
+      }
+      try {
+        const userCredential = await registrarUsuario(email, senha);
+        // Salva dados extras no Firestore
+        await adicionarDados('usuarios', {
+          uid: userCredential.uid,
+          nome,
+          banca,
+          email
+        });
+        alert('Cadastro realizado com sucesso!');
+        window.location.href = 'login.html';
+      } catch (error) {
+        // O alerta já é tratado na função registrarUsuario/adicionarDados
+      }
+    }
+  </script>
+</body>
+</html>

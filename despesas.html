@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Despesas - Timonha da Sorte</title>
+  <style>
+    * { box-sizing: border-box; font-family: Arial, sans-serif; }
+    body { padding: 20px; background: #f5f5f5; }
+    h1 { color: green; }
+    label { display: block; margin: 10px 0 5px; font-weight: bold; }
+    input[type="text"], input[type="number"], input[type="date"] {
+      width: 100%; padding: 8px; margin-bottom: 10px; border: 1px solid #ccc; border-radius: 4px;
+    }
+    button {
+      background-color: green; color: white; padding: 10px 20px; border: none;
+      border-radius: 4px; cursor: pointer; margin-top: 10px;
+    }
+    button:hover { background-color: yellow; }
+    table {
+      width: 100%; border-collapse: collapse; margin-top: 20px; background: #fff;
+    }
+    th, td {
+      border: 1px solid #ccc; padding: 8px; text-align: center;
+    }
+    th {
+      background: #ffcccc;
+    }
+  </style>
+</head>
+<body>
+  <h1>Despesas</h1>
+
+  <label for="valorDespesa">Despesa (R$):</label>
+  <input type="number" id="valorDespesa" min="0" step="0.01" />
+
+  <label for="descricaoDespesa">Descrição da Despesa:</label>
+  <input type="text" id="descricaoDespesa" />
+
+  <label for="dataDespesa">Data da Despesa:</label>
+  <input type="date" id="dataDespesa" />
+
+  <button onclick="salvarDespesa()">Salvar Despesa</button>
+
+  <table id="tabelaDespesas">
+    <thead>
+      <tr>
+        <th>Data</th>
+        <th>Descrição</th>
+        <th>Valor (R$)</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <button onclick="exportarPDF()">Exportar Despesas</button>
+
+  <!-- Firebase App (core) -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+  <script src="firebase.js"></script>
+  <script>
+    function formatar(valor) {
+      return parseFloat(valor).toFixed(2);
+    }
+
+    async function carregarDespesas() {
+      const tbody = document.querySelector("#tabelaDespesas tbody");
+      tbody.innerHTML = '';
+      const user = firebase.auth().currentUser;
+      if (!user) {
+        tbody.innerHTML = '<tr><td colspan="3">Usuário não autenticado</td></tr>';
+        return;
+      }
+      try {
+        const snapshot = await db.collection('despesas')
+          .where('id', '==', user.uid)
+          .orderBy('data.data', 'desc')
+          .get();
+        snapshot.forEach(doc => {
+          const d = doc.data();
+          const dados = d.data || {};
+          const tr = document.createElement('tr');
+          tr.innerHTML = `
+            <td>${dados.data || ''}</td>
+            <td>${dados.descricao || ''}</td>
+            <td>${formatar(dados.valor)}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+      } catch (e) {
+        console.error('Erro ao carregar despesas do Firestore:', e);
+        tbody.innerHTML = `<tr><td colspan="3">Erro ao carregar despesas: ${e.message || e}</td></tr>`;
+      }
+    }
+
+    async function salvarDespesa() {
+      const valor = parseFloat(document.getElementById('valorDespesa').value);
+      const descricao = document.getElementById('descricaoDespesa').value.trim();
+      const dataDespesa = document.getElementById('dataDespesa').value;
+      if (!valor || !descricao || !dataDespesa) {
+        alert('Preencha todos os campos!');
+        return;
+      }
+      // Formatar data para dd/mm/aaaa
+      function formatarDataBR(dataISO) {
+        const [ano, mes, dia] = dataISO.split('-');
+        return `${dia}/${mes}/${ano}`;
+      }
+      const dataFormatada = formatarDataBR(dataDespesa);
+      const user = firebase.auth().currentUser;
+      if (!user) {
+        alert('Usuário não autenticado!');
+        return;
+      }
+      let banca = '';
+      try {
+        const doc = await db.collection('usuarios').where('uid', '==', user.uid).limit(1).get();
+        if (!doc.empty) {
+          banca = doc.docs[0].data().banca || '';
+        }
+      } catch (e) {
+        alert('Erro ao buscar banca do usuário.');
+        return;
+      }
+      try {
+        await db.collection('despesas').add({
+          id: user.uid,
+          banca: banca,
+          data: {
+            valor,
+            descricao,
+            data: dataFormatada
+          }
+        });
+        carregarDespesas();
+        document.getElementById('valorDespesa').value = '';
+        document.getElementById('descricaoDespesa').value = '';
+        document.getElementById('dataDespesa').value = '';
+        alert('Despesa salva com sucesso!');
+      } catch (e) {
+        alert('Erro ao salvar despesa!');
+      }
+    }
+
+    function exportarPDF() {
+      window.print();
+    }
+
+    window.addEventListener('DOMContentLoaded', function() {
+      firebase.auth().onAuthStateChanged(function(user) {
+        if (user) {
+          carregarDespesas();
+        } else {
+          alert('Usuário não autenticado!');
+        }
+      });
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Prestar Contas - Timonha da Sorte</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      padding: 20px;
+      background: #f5f5f5;
+      color: #4CAF50;
+      text-align: center;
+    }
+    h1 {
+      margin-bottom: 30px;
+    }
+    button {
+      padding: 12px 25px;
+      background-color: #4CAF50;
+      border: none;
+      color: white;
+      font-size: 18px;
+      cursor: pointer;
+      border-radius: 6px;
+      transition: background-color 0.3s ease;
+    }
+    button:hover {
+      background-color: green;
+    }
+    #mensagem {
+      margin-top: 20px;
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+
+  <h1>Prestar Contas</h1>
+  <p>Aqui você pode zerar todo o sistema, exceto os vendedores cadastrados.</p>
+
+  <button onclick="resetarSistema()">Zerar Tudo (Protegido)</button>
+
+  <div id="mensagem"></div>
+
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+  <script src="firebase.js"></script>
+  <script>
+    async function resetarSistema() {
+      const senha = prompt("Digite sua senha para confirmar o reset do sistema:");
+      if (senha === null) {
+        mostrarMensagem("Ação cancelada.", false);
+        return;
+      }
+      const user = firebase.auth().currentUser;
+      if (!user) {
+        mostrarMensagem("Usuário não autenticado!", false);
+        return;
+      }
+      // Reautenticação usando senha do usuário logado
+      const credential = firebase.auth.EmailAuthProvider.credential(user.email, senha);
+      try {
+        await user.reauthenticateWithCredential(credential);
+      } catch (e) {
+        mostrarMensagem("Senha incorreta. Ação não realizada.", false);
+        return;
+      }
+      try {
+        // Apagar vendas do usuário
+        const vendasSnap = await db.collection('vendas').where('idCriador', '==', user.uid).get();
+        const batch = db.batch();
+        vendasSnap.forEach(doc => batch.delete(doc.ref));
+        // Apagar despesas do usuário
+        const despesasSnap = await db.collection('despesas').where('id', '==', user.uid).get();
+        despesasSnap.forEach(doc => batch.delete(doc.ref));
+        // Apagar receitas do usuário
+        const receitasSnap = await db.collection('receitas').where('id', '==', user.uid).get();
+        receitasSnap.forEach(doc => batch.delete(doc.ref));
+        await batch.commit();
+        mostrarMensagem("Sistema zerado com sucesso, vendedores mantidos.", true);
+      } catch (e) {
+        mostrarMensagem("Erro ao zerar sistema: " + (e.message || e), false);
+        console.error(e);
+      }
+    }
+    function mostrarMensagem(texto, sucesso) {
+      const div = document.getElementById("mensagem");
+      div.textContent = texto;
+      div.style.color = sucesso ? "green" : "red";
+    }
+    // Bloquear uso se não autenticado
+    window.addEventListener('DOMContentLoaded', function() {
+      firebase.auth().onAuthStateChanged(function(user) {
+        if (!user) {
+          document.getElementById('mensagem').textContent = 'Usuário não autenticado!';
+          document.querySelector('button').disabled = true;
+        }
+      });
+    });
+  </script>
+
+</body>
+</html>
